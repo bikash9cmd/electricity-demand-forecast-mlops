@@ -20,7 +20,7 @@ See README "Results". In short: 3.3% hourly MAPE against 4.7% for the best naive
 ## Limitations, honestly
 - **Trained and evaluated on a simulated load series.** It is calibrated to NEA's published FY 2081/82 figures and checked against 40 real days, but the hour-by-hour shape is the twin's. Performance on real SCADA data will differ; how much is unknown until it is run on it.
 - The weather forecast input is simulated (observed weather plus noise). Real NWP errors are larger on monsoon-onset days and cold waves.
-- The festival table is hand-maintained and covers 2022-2025. A missing year means Dashain is forecast as normal days: up to ~20% over-forecast for a week.
+- The festival table is hand-maintained and covers 2022-2026. A missing year would mean Dashain is forecast as normal days (up to ~20% over-forecast for a week), so asking for a date between 1 September and 10 December of an uncovered year raises an error instead. Add the next year's Dashami and Laxmi Puja before September.
 - It under-forecasts slightly on average (about 1% in the backtest), because demand keeps growing and every training window is a little behind.
 
 ## Who is affected by errors
