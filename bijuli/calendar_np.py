@@ -14,8 +14,13 @@ BS_MONTHS = ["Baishakh", "Jestha", "Ashadh", "Shrawan", "Bhadra", "Ashwin",
 
 # Vijaya Dashami and Laxmi Puja in Nepal (Gregorian). Lunar festivals move by up to three weeks a year,
 # which is exactly why a model with only "month" and "day of year" gets October and November wrong.
-DASHAMI = {2022: "2022-10-05", 2023: "2023-10-24", 2024: "2024-10-12", 2025: "2025-10-02"}
-LAXMI_PUJA = {2022: "2022-10-24", 2023: "2023-11-12", 2024: "2024-11-01", 2025: "2025-10-20"}
+DASHAMI = {2022: "2022-10-05", 2023: "2023-10-24", 2024: "2024-10-12", 2025: "2025-10-02", 2026: "2026-10-21"}
+LAXMI_PUJA = {2022: "2022-10-24", 2023: "2023-11-12", 2024: "2024-11-01", 2025: "2025-10-20", 2026: "2026-11-08"}
+
+# Every Dashami and Laxmi Puja falls between late September and mid November, so with the +-20 day
+# clip only dates from 1 September to 10 December can see a festival. A date in that window of a year
+# missing from the tables would silently get normal-day features, so it is refused instead.
+FESTIVAL_SEASON = ((9, 1), (12, 10))
 
 
 @lru_cache(maxsize=4096)
@@ -31,9 +36,25 @@ def fiscal_year(date: dt.date) -> str:
     return f"{start}/{str(start + 1)[-2:]}"
 
 
+def check_festival_coverage(dates: pd.DatetimeIndex) -> None:
+    """Raise if any date falls in the festival season of a year the tables do not cover."""
+    dates = pd.DatetimeIndex(dates)
+    (m0, d0), (m1, d1) = FESTIVAL_SEASON
+    md = dates.month * 100 + dates.day
+    in_season = (md >= m0 * 100 + d0) & (md <= m1 * 100 + d1)
+    covered = set(DASHAMI) & set(LAXMI_PUJA)
+    missing = sorted({int(y) for y in dates.year[in_season]} - covered)
+    if missing:
+        raise ValueError(
+            f"No Dashami/Laxmi Puja dates for {missing}; add them to DASHAMI and LAXMI_PUJA in "
+            "bijuli/calendar_np.py before forecasting September-December of those years."
+        )
+
+
 def festival_offsets(dates: pd.DatetimeIndex) -> pd.DataFrame:
     """Days to the nearest Dashami and Laxmi Puja (clipped to +-20). Signed offsets let a model
     learn the shape of the shutdown, not just a 0/1 flag."""
+    check_festival_coverage(dates)
     out = {}
     for name, table in (("dashami", DASHAMI), ("laxmi_puja", LAXMI_PUJA)):
         anchors = pd.to_datetime(list(table.values()))
