@@ -174,7 +174,7 @@ bijuli/
   features.py     leakage-safe day-ahead features (only what is known at 10:00)
   models.py       baselines; LightGBM quantile model with conformal calibration
   metrics.py      MAPE, pinball, coverage, rupee cost of error
-  contracts.py    data contracts: units, range, flatline, spikes, freshness
+  contracts.py    data contracts: ordering, duplicates, units, range, flatline, spikes, freshness
   registry.py     model cards, lifecycle (candidate, shadow, champion, archived), promote and roll back
   monitor.py      daily scoring, two-sided CUSUM on bias, PSI
   ops.py          the daily operator, retraining policies, fault injection, the replay
