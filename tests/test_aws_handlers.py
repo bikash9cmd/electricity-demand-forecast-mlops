@@ -91,6 +91,23 @@ def test_ingest_quarantines_a_kw_day(aws):
     assert clean["demand_mw"].isna().all()
 
 
+
+def test_monitor_survives_a_feed_with_a_resent_hour(aws):
+    h, load = aws
+    for d in pd.date_range("2024-02-01", "2024-02-20"):
+        h.ingest({"date": str(d.date())})
+    h.forecast({"issue_day": "2024-02-20"})  # forecast for 2024-02-21
+    g = load["2024-02-21"]
+    g = pd.concat([g, g.iloc[[18]]])  # the 18:00 row exported twice
+    boto3.client("s3").put_object(
+        Bucket=h.BUCKET, Key="raw/scada/date=2024-02-21/load.csv",
+        Body=g.rename("demand_mw").rename_axis("time").reset_index().to_csv(index=False).encode())
+    res = h.ingest({"date": "2024-02-21"})
+    assert [f["check"] for f in res["findings"]] == ["duplicate"]
+    h.monitor_daily({"issue_day": "2024-02-22"})  # used to raise on the duplicate timestamp
+    assert "2024-02-21" in h._state()["scores"]["v001"]
+
+
 def test_forecast_falls_back_then_refuses_when_load_data_is_gone(aws):
     h, _ = aws
     for d in pd.date_range("2024-02-01", "2024-02-20"):
