@@ -23,10 +23,33 @@ class Finding:
     detail: str
 
 
+def _hour_away(s: pd.Series, hours: int) -> pd.Series:
+    """The reading `hours` away by the clock for every row: NaN when that hour was not exported."""
+    return s.shift(-hours, freq=pd.Timedelta(hours=1)).reindex(s.index)
+
+
 def check_load(load: pd.Series, reference_median: float | None = None) -> tuple[pd.Series, list[Finding]]:
-    """Validate an hourly MW series. Returns (cleaned series, findings)."""
-    s = load.astype(float).copy()
+    """Validate an hourly MW series. Returns (cleaned series, findings).
+
+    The cleaned series is sorted by time with one row per timestamp. Exports are not trusted to be
+    ordered or unique: historians write per-RTU batches out of order and re-send hours after an
+    outage. Neighbour checks (flatline, spike) compare readings exactly one hour apart, never
+    adjacent rows, so a dropped hour is neither a jump nor part of a stuck run.
+    """
+    s = load.astype(float).sort_index(kind="stable")
     findings: list[Finding] = []
+
+    dup = s.index.duplicated(keep="first")
+    if dup.any():
+        # A re-sent hour with the same value is harmless; two different values for one hour mean
+        # nobody knows which is right, so the hour is quarantined.
+        values_per_hour = s.groupby(level=0).nunique(dropna=False)
+        n_hours = int(s.index[dup].nunique())
+        n_conflict = int((values_per_hour > 1).sum())
+        s = s[~dup]
+        s[(values_per_hour > 1).reindex(s.index).to_numpy()] = np.nan
+        findings.append(Finding("duplicate", n_hours,
+                                f"timestamps exported more than once ({n_conflict} with conflicting values, quarantined)"))
 
     def quarantine(mask: pd.Series, check: str, detail: str):
         n = int(mask.sum())
@@ -43,12 +66,12 @@ def check_load(load: pd.Series, reference_median: float | None = None) -> tuple[
 
     quarantine(~s.between(MIN_MW, MAX_MW) & s.notna(), "range", f"outside {MIN_MW:.0f}-{MAX_MW:.0f} MW")
 
-    run_id = (s != s.shift()).cumsum()
+    run_id = (s != _hour_away(s, -1)).cumsum()
     flat = (s.groupby(run_id).transform("size") >= FLATLINE_HOURS) & s.notna()
     quarantine(flat, "flatline", f">= {FLATLINE_HOURS} identical consecutive readings (stuck RTU)")
 
-    rel = (s / s.shift(1) - 1).abs()
-    spike = (rel > MAX_HOURLY_JUMP) & ((s / s.shift(-1) - 1).abs() > MAX_HOURLY_JUMP)
+    rel = (s / _hour_away(s, -1) - 1).abs()
+    spike = (rel > MAX_HOURLY_JUMP) & ((s / _hour_away(s, +1) - 1).abs() > MAX_HOURLY_JUMP)
     quarantine(spike, "spike", f"isolated jump > {MAX_HOURLY_JUMP:.0%} that reverses the next hour")
     return s, findings
 

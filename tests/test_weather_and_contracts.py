@@ -65,6 +65,47 @@ def test_flatline_and_spike_are_caught():
     assert clean.iloc[57:99].notna().all()
 
 
+
+def test_row_order_does_not_change_what_is_quarantined():
+    load = synthetic_load(days=10)
+    bad = load.copy()
+    bad.iloc[50:56] = bad.iloc[50]
+    bad.iloc[100] = bad.iloc[100] * 1.8
+    shuffled = bad.sample(frac=1, random_state=0)  # historian writes per-RTU batches out of order
+    clean, findings = contracts.check_load(shuffled)
+    ordered, expected = contracts.check_load(bad)
+    assert clean.index.is_monotonic_increasing
+    pd.testing.assert_series_equal(clean, ordered, check_freq=False)
+    assert findings == expected
+    _, clean_findings = contracts.check_load(load.sample(frac=1, random_state=0))
+    assert clean_findings == []  # a clean feed in any order has nothing to quarantine
+
+
+def test_a_dropped_hour_is_not_a_neighbour():
+    load = synthetic_load(days=5)
+    # Two equal readings either side of a missing row are not four stuck hours.
+    stuck = load.copy()
+    stuck.iloc[40:45] = stuck.iloc[40]
+    clean, findings = contracts.check_load(stuck.drop(stuck.index[42]))
+    assert findings == [] and clean.notna().all()
+    # A reading that matches neither side of a gap is not an isolated one-hour spike.
+    gap = load.drop(load.index[[60, 62]])
+    gap[load.index[61]] = load.iloc[61] * 1.8
+    clean, findings = contracts.check_load(gap)
+    assert findings == [] and clean.notna().all()
+
+
+def test_duplicated_hours_are_collapsed_and_conflicts_quarantined():
+    load = synthetic_load(days=5)
+    resent = load.iloc[30:33]  # re-sent after an outage, same values
+    conflict = load.iloc[[70]] * 1.05  # same hour, different value
+    clean, findings = contracts.check_load(pd.concat([load, resent, conflict]))
+    assert clean.index.is_unique and clean.index.equals(load.index)
+    assert [(f.check, f.hours) for f in findings] == [("duplicate", 4)]
+    assert np.isnan(clean.iloc[70])
+    assert clean.drop(load.index[70]).equals(load.drop(load.index[70]))
+
+
 def test_freshness_needs_the_morning_hours():
     load = synthetic_load(days=3)
     issue = pd.Timestamp(load.index[-1].normalize() + pd.Timedelta(hours=10))
